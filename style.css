@@ -57,6 +57,17 @@ a:hover { text-decoration: underline; }
 .mode-btn:hover { color: var(--text-light); }
 .mode-btn.active { background: var(--bouton-hover); color: var(--brand); font-weight: 700; }
 .nav-sections { display: flex; gap: 2px; margin-left: auto; }
+/* Mode Collège : les sections du niveau ont leur propre ligne */
+.mode-college .navbar-inner { flex-wrap: wrap; row-gap: 6px; justify-content: flex-start; }
+.mode-college .nav-user { margin-left: auto; }
+.mode-college .nav-sections { order: 3; width: 100%; margin-left: 0; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--border-color) transparent; }
+.mode-college .nav-btn { white-space: nowrap; }
+.nav-sections .nav-niveau { background: var(--bouton); color: var(--brand); margin-right: 8px; }
+.niveaux { display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; margin-top: 20px; }
+.niveau-carte { display: flex; flex-direction: column; gap: 8px; align-items: center; padding: 28px 12px; background: var(--card-dark); color: var(--text-light); border: 1px solid var(--border-color); border-radius: 8px; font-family: inherit; cursor: pointer; }
+.niveau-carte:hover { background: var(--bouton-hover); }
+.niveau-carte b { font-size: 1.6rem; }
+.niveau-carte span { color: var(--text-muted); font-size: 0.95rem; }
 .nav-btn { background: transparent; color: rgba(255,255,255,0.65); border: none; padding: 8px 10px; border-radius: 6px; font-size: 0.95rem; font-family: inherit; cursor: pointer; }
 .nav-btn:hover { color: rgba(255,255,255,0.85); }
 .nav-btn.active { color: var(--text-light); }
@@ -198,6 +209,7 @@ textarea.admin-textarea { width: 100%; min-height: 150px; background: var(--inpu
     .page-title-parent { font-size: 1.2rem; }
     .content-box { padding: 20px; }
     .chapter-modules, .chapter-modules.sans-cours { grid-template-columns: 1fr; }
+    .niveaux { grid-template-columns: 1fr 1fr; }
     .chapter-layout { grid-template-columns: 1fr; }
     .chapter-main { order: -1; }
     /* L'espace prof définit ses grilles en style inline */

@@ -16,6 +16,9 @@ let minuteurExercice = null;
 
 // Une section sans champ "mode" appartient aux Olympiades
 const MODES = { olympiades: 'Olympiades', college: 'Collège' };
+// En mode Collège, une section est un niveau et ses catégories sont les onglets du menu
+let categorieActuelle = 0;
+let pageNiveauxActive = false;
 
 // Variables pour l'éditeur visuel du professeur
 let adminFullData = null;
@@ -92,9 +95,16 @@ async function afficherRoute() {
         return afficherExercice(a, b, c);
     }
 
-    const secKey = page === 'section' && CONTENU_SITE[a] ? a : sectionActuelle;
-    history.replaceState(null, '', `#/section/${secKey}`);
-    afficherSection(secKey);
+    const sectionDemandee = page === 'section' && CONTENU_SITE[a];
+    const niveauAChoisir = !sectionDemandee && modeActuel() === 'college' && !niveauMemorise();
+    if (page === 'niveaux' || niveauAChoisir) {
+        history.replaceState(null, '', '#/niveaux');
+        return afficherNiveaux();
+    }
+    const secKey = sectionDemandee ? a : sectionActuelle;
+    const catIdx = indexCategorieValide(secKey, sectionDemandee ? parseInt(b) : categorieActuelle);
+    history.replaceState(null, '', routeSection(secKey, catIdx));
+    afficherSection(secKey, catIdx);
 }
 
 async function tentativeConnexion(e) {
@@ -148,7 +158,9 @@ async function initialiserSession(user) {
         return;
     }
 
-    sectionActuelle = sectionsDuMode(localStorage.getItem('mode'))[0] || Object.keys(CONTENU_SITE)[0];
+    const modeMemorise = localStorage.getItem('mode');
+    sectionActuelle = (modeMemorise === 'college' && niveauMemorise())
+        || sectionsDuMode(modeMemorise)[0] || Object.keys(CONTENU_SITE)[0];
     await Promise.all([chargerProgressionEleve(), chargerStatistiques()]);
     await afficherRoute();
 }
@@ -199,7 +211,31 @@ function sectionsDuMode(mode) {
     return Object.keys(CONTENU_SITE).filter(key => modeDeSection(CONTENU_SITE[key]) === mode);
 }
 
+// Dernier niveau ouvert par l'élève, s'il existe toujours
+function niveauMemorise() {
+    const niveau = localStorage.getItem('niveau');
+    return sectionsDuMode('college').includes(niveau) ? niveau : null;
+}
+
+function indexCategorieValide(secKey, catIdx) {
+    return CONTENU_SITE[secKey]?.categories?.[catIdx] ? catIdx : 0;
+}
+
+function routeSection(secKey, catIdx) {
+    const college = modeDeSection(CONTENU_SITE[secKey]) === 'college';
+    return college ? `#/section/${secKey}/${catIdx}` : `#/section/${secKey}`;
+}
+
+function retourAccueil() {
+    if (pageNiveauxActive) afficherNiveaux();
+    else afficherSection(sectionActuelle);
+}
+
 function changerMode(mode) {
+    if (mode === 'college') {
+        const niveau = niveauMemorise();
+        return niveau ? afficherSection(niveau) : afficherNiveaux();
+    }
     const premiere = sectionsDuMode(mode)[0];
     if (premiere) afficherSection(premiere);
 }
@@ -229,20 +265,62 @@ function construireBarreNavigation() {
         .map(m => `<button class="mode-btn ${m === mode ? 'active' : ''}" onclick="changerMode('${m}')">${MODES[m]}</button>`)
         .join('');
     mettreAJourScore();
-    for (const key of sectionsDuMode(mode)) {
+    // Les onglets d'un niveau sont nombreux : ils occupent leur propre ligne
+    document.querySelector('.navbar').classList.toggle('mode-college', mode === 'college');
+
+    const ajouterOnglet = (texte, actif, action) => {
         const btn = document.createElement('button');
-        btn.className = `nav-btn ${key === sectionActuelle && !pageStatsActive ? 'active' : ''}`;
-        btn.textContent = CONTENU_SITE[key].titre;
-        btn.onclick = () => afficherSection(key);
+        btn.className = `nav-btn ${actif ? 'active' : ''}`;
+        btn.textContent = texte;
+        btn.onclick = action;
         nav.appendChild(btn);
-    }
+        return btn;
+    };
+
     // Pas de classement en mode Collège
-    if (mode === 'college') return;
-    const btnStats = document.createElement('button');
-    btnStats.className = `nav-btn ${pageStatsActive ? 'active' : ''}`;
-    btnStats.textContent = 'Statistiques';
-    btnStats.onclick = afficherStatistiques;
-    nav.appendChild(btnStats);
+    if (mode === 'college') {
+        const titre = pageNiveauxActive ? 'Choix du niveau' : `Niveau : ${CONTENU_SITE[sectionActuelle].titre}`;
+        ajouterOnglet(titre, pageNiveauxActive, afficherNiveaux).classList.add('nav-niveau');
+        if (pageNiveauxActive) return;
+        localStorage.setItem('niveau', sectionActuelle);
+        (CONTENU_SITE[sectionActuelle].categories || []).forEach((cat, idx) => {
+            ajouterOnglet(cat.nom, idx === categorieActuelle, () => afficherSection(sectionActuelle, idx));
+        });
+        return;
+    }
+
+    for (const key of sectionsDuMode(mode)) {
+        ajouterOnglet(CONTENU_SITE[key].titre, key === sectionActuelle && !pageStatsActive, () => afficherSection(key));
+    }
+    ajouterOnglet('Statistiques', pageStatsActive, afficherStatistiques);
+}
+
+function afficherNiveaux() {
+    const niveaux = sectionsDuMode('college');
+    if (niveaux.length === 0) return;
+    if (modeActuel() !== 'college') sectionActuelle = niveaux[0];
+    pageStatsActive = false;
+    pageNiveauxActive = true;
+    changerRoute('#/niveaux');
+    construireBarreNavigation();
+    document.getElementById('main-container').innerHTML = `
+        <h1 class="page-title">Choisissez un niveau</h1>
+        <p>Tous les niveaux sont ouverts : vous pouvez en changer à tout moment.</p>
+        <div class="niveaux">
+            ${niveaux.map(key => {
+                const exercices = (CONTENU_SITE[key].categories || [])
+                    .flatMap(cat => cat.chapitres || [])
+                    .flatMap(chap => chap.exercices || []);
+                const resolus = exercices.filter(exo => progressionEleve[exo.id]?.est_correct).length;
+                return `
+                    <button class="niveau-carte" onclick="afficherSection('${key}')">
+                        <b>${CONTENU_SITE[key].titre}</b>
+                        <span>${exercices.length === 0 ? 'Bientôt disponible' : `Résolus : ${resolus}/${exercices.length}`}</span>
+                    </button>
+                `;
+            }).join('')}
+        </div>
+    `;
 }
 
 function chapitreEstComplete(chapId) {
@@ -271,28 +349,35 @@ function trouverTitreChapitre(chapId) {
     return chapId;
 }
 
-function afficherSection(secKey) {
+function afficherSection(secKey, catIdx) {
     if (!CONTENU_SITE[secKey]) secKey = Object.keys(CONTENU_SITE)[0];
     if (!secKey) return;
+    // Sans onglet précisé, on garde celui du niveau déjà ouvert
+    categorieActuelle = indexCategorieValide(secKey, catIdx ?? (secKey === sectionActuelle ? categorieActuelle : 0));
     sectionActuelle = secKey;
     pageStatsActive = false;
-    changerRoute(`#/section/${secKey}`);
+    pageNiveauxActive = false;
+    changerRoute(routeSection(secKey, categorieActuelle));
     construireBarreNavigation();
     const section = CONTENU_SITE[secKey];
     const container = document.getElementById('main-container');
     const college = modeActuel() === 'college';
-    const aucunChapitre = !(section.categories || []).some(cat => (cat.chapitres || []).length > 0);
+    const categories = college ? (section.categories || []).slice(categorieActuelle, categorieActuelle + 1) : (section.categories || []);
+    const aucunChapitre = !categories.some(cat => (cat.chapitres || []).length > 0);
+    const titrePage = college
+        ? `<span class="page-title-parent">Collège &gt; <a onclick="afficherNiveaux()">${section.titre}</a> &gt;</span> ${categories[0]?.nom || ''}`
+        : `<span class="page-title-parent">Théorie &gt;</span> ${section.titre}`;
 
     let html = `
-        <h1 class="page-title"><span class="page-title-parent">${college ? 'Collège' : 'Théorie'} &gt;</span> ${section.titre}</h1>
+        <h1 class="page-title">${titrePage}</h1>
         ${section.intro ? `<h3>Introduction</h3><p>${section.intro}</p>` : ''}
         <h3>Chapitres</h3>
-        ${college && aucunChapitre ? `<p class="module-vide">Les exercices de ce niveau arrivent bientôt.</p>` : ''}
+        ${college && aucunChapitre ? `<p class="module-vide">Les exercices de cette section arrivent bientôt.</p>` : ''}
     `;
 
-    (section.categories || []).forEach(cat => {
-        if (college && (cat.chapitres || []).length === 0) return;
-        html += `<h4 class="category-title">${cat.nom}</h4><p>${cat.sousTitre || ''}</p>`;
+    categories.forEach(cat => {
+        // En mode Collège, le nom de la catégorie est déjà le titre de la page
+        html += `${college ? '' : `<h4 class="category-title">${cat.nom}</h4>`}<p>${cat.sousTitre || ''}</p>`;
         (cat.chapitres || []).forEach(chap => {
             const prerequisOk = !chap.prerequis || chapitreEstComplete(chap.prerequis);
             const exercices = chap.exercices || [];
@@ -375,12 +460,18 @@ function menuChapitre(secKey, chap, idActif) {
 }
 
 function afficherPageChapitre(secKey, chap, idActif, contenu) {
+    const section = CONTENU_SITE[secKey];
     sectionActuelle = secKey;
+    categorieActuelle = Math.max(0, section.categories.findIndex(cat => (cat.chapitres || []).includes(chap)));
     pageStatsActive = false;
+    pageNiveauxActive = false;
     construireBarreNavigation();
+    const parents = modeActuel() === 'college'
+        ? `Collège &gt; <a onclick="afficherNiveaux()">${section.titre}</a> &gt; <a onclick="afficherSection('${secKey}', ${categorieActuelle})">${section.categories[categorieActuelle].nom}</a> &gt;`
+        : `Théorie &gt; <a onclick="afficherSection('${secKey}')">${section.titre}</a> &gt;`;
     document.getElementById('main-container').innerHTML = `
         <h1 class="page-title">
-            <span class="page-title-parent">${modeActuel() === 'college' ? 'Collège' : 'Théorie'} &gt; <a onclick="afficherSection('${secKey}')">${CONTENU_SITE[secKey].titre}</a> &gt;</span>
+            <span class="page-title-parent">${parents}</span>
             ${chap.titre}
         </h1>
         <div class="chapter-layout">
@@ -530,6 +621,7 @@ async function afficherStatistiques() {
     // Le classement ne concerne que les Olympiades
     if (modeActuel() === 'college') sectionActuelle = sectionsDuMode('olympiades')[0] || sectionActuelle;
     pageStatsActive = true;
+    pageNiveauxActive = false;
     changerRoute('#/stats');
     construireBarreNavigation();
     await chargerStatistiques();
