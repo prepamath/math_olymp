@@ -84,7 +84,9 @@ async function afficherRoute() {
         // Un éditeur fermé n'est pas rouvert : on revient au tableau de bord
         if (a === 'edition') history.replaceState(null, '', '#/prof');
         if (!adminFullData) await chargerDonneesProf();
-        return a === 'suivi' ? afficherSuiviElevesProf() : afficherTableauDeBordProf();
+        construireBarreNavigation();
+        if (a === 'suivi') return b ? afficherSuiviEleve(b) : afficherSuiviElevesProf();
+        return afficherTableauDeBordProf();
     }
     if (page === 'stats') return afficherStatistiques();
 
@@ -500,6 +502,11 @@ function pastillesExercice(exo) {
     `;
 }
 
+// Détache le calcul du mot "Calculer" qui le précède
+function aererEnonce(enonce) {
+    return enonce.replace(/Calculer\s+\$/g, () => 'Calculer&emsp;$');
+}
+
 function afficherExercice(secKey, chapId, exoId) {
     const chap = trouverObjetChapitre(secKey, chapId);
     const exo = chap.exercices.find(e => e.id === exoId);
@@ -533,7 +540,7 @@ function afficherExercice(secKey, chapId, exoId) {
             <h2>Exercice ${exo.numero}</h2>
             <div class="pills" id="exo-pastilles">${pastillesExercice(exo)}</div>
         </div>
-        <div class="exo-enonce">${exo.enonce}</div>
+        <div class="exo-enonce">${aererEnonce(exo.enonce)}</div>
         ${zoneInteraction}
         <button class="btn-primary btn-soumettre" id="btn-valider-exo">Soumettre</button>
         <span id="exo-tentatives" class="exo-tentatives"></span>
@@ -1321,12 +1328,11 @@ async function enregistrerExercice(idx, idExistant, numeroExistant) {
 // =========================================================================
 // SUIVI DES ÉLÈVES & EXPORT DE SAUVEGARDE
 // =========================================================================
-async function afficherSuiviElevesProf() {
-    changerRoute('#/prof/suivi');
-    const container = document.getElementById('main-container');
-    const { data: historique } = await db.from('reponses_eleves').select('*').order('created_at', { ascending: false }).limit(100);
+let suiviEleves = [];
+let suiviPerimetre = null;
 
-    container.innerHTML = `
+function entetesProf() {
+    return `
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
             <button class="back-btn" style="margin:0;" onclick="afficherSection(sectionActuelle)">← Quitter le Mode Prof</button>
             <div style="display:flex; gap:10px;">
@@ -1334,26 +1340,206 @@ async function afficherSuiviElevesProf() {
                 <button class="nav-btn active" onclick="afficherSuiviElevesProf()">📊 Résultats des Élèves</button>
             </div>
         </div>
+    `;
+}
+
+// Périmètres du suivi : chaque niveau du Collège, puis les Olympiades en entier
+function perimetresSuivi() {
+    return [
+        ...sectionsDuMode('college').map(key => ({ id: key, titre: `Collège ${CONTENU_SITE[key].titre}`, sections: [key] })),
+        { id: 'olympiades', titre: 'Olympiades', sections: sectionsDuMode('olympiades') }
+    ];
+}
+
+// Chapitres du périmètre qui ont des exercices, avec la section à laquelle ils appartiennent
+function chapitresDuPerimetre(perimetre) {
+    return perimetre.sections.flatMap(key => (CONTENU_SITE[key].categories || []).flatMap(cat =>
+        (cat.chapitres || [])
+            .filter(chap => (chap.exercices || []).length > 0)
+            .map(chap => ({ chap, groupe: modeDeSection(CONTENU_SITE[key]) === 'college' ? cat.nom : CONTENU_SITE[key].titre }))
+    ));
+}
+
+function bilanSuivi(eleve, exercices) {
+    const faits = exercices.map(exo => eleve.exos[exo.id]).filter(Boolean);
+    const premierEssai = faits.filter(f => f.reussi && f.essais === 1).length;
+    return {
+        total: exercices.length,
+        tentes: faits.length,
+        reussis: faits.filter(f => f.reussi).length,
+        taux: faits.length ? Math.round(100 * premierEssai / faits.length) : null,
+        derniere: faits.map(f => f.derniere).sort((a, b) => new Date(b) - new Date(a))[0] || null
+    };
+}
+
+function classeTaux(taux) {
+    if (taux === null) return '';
+    return taux >= 70 ? 'suivi-bon' : (taux >= 40 ? 'suivi-moyen' : 'suivi-faible');
+}
+
+function celluleBilan(bilan) {
+    if (bilan.tentes === 0) return `<td class="suivi-vide">—</td>`;
+    return `<td class="${classeTaux(bilan.taux)}"><b>${bilan.reussis}/${bilan.total}</b><br><small>${bilan.taux}% au 1<sup>er</sup> essai</small></td>`;
+}
+
+function dateSuivi(date) {
+    return date ? new Date(date).toLocaleDateString('fr-FR') : '—';
+}
+
+function choisirPerimetreSuivi(id, eleveId) {
+    suiviPerimetre = id;
+    if (eleveId) afficherSuiviEleve(eleveId);
+    else afficherSuiviElevesProf();
+}
+
+function selecteurPerimetre(eleveId) {
+    const perimetres = perimetresSuivi();
+    if (!perimetres.some(p => p.id === suiviPerimetre)) {
+        suiviPerimetre = (perimetres.find(p => chapitresDuPerimetre(p).length > 0) || perimetres[0]).id;
+    }
+    return `
+        <select class="form-input" style="width:auto;" onchange="choisirPerimetreSuivi(this.value, '${eleveId || ''}')">
+            ${perimetres.map(p => `<option value="${p.id}" ${p.id === suiviPerimetre ? 'selected' : ''}>${p.titre}</option>`).join('')}
+        </select>
+    `;
+}
+
+async function chargerSuivi() {
+    const { data, error } = await db.rpc('suivi_eleves');
+    suiviEleves = data || [];
+    if (!error) return true;
+    document.getElementById('main-container').innerHTML = `${entetesProf()}<div class="content-box">Impossible de charger le suivi : ${echapperHtml(error.message)}</div>`;
+    return false;
+}
+
+function lignesTentatives(tentatives, avecEleve) {
+    return `
+        <table class="admin-table">
+            <thead><tr>${avecEleve ? '<th>Élève</th>' : ''}<th>Exercice</th><th>Réponse tapée</th><th>Statut</th><th>Date & Heure</th></tr></thead>
+            <tbody>
+                ${(tentatives || []).map(h => `
+                    <tr>
+                        ${avecEleve ? `<td><b>👤 ${echapperHtml(h.identifiant_eleve)}</b></td>` : ''}
+                        <td>${echapperHtml(trouverTitreExercice(h.question_id))}</td>
+                        <td><code>${echapperHtml(h.reponse_donnee)}</code></td>
+                        <td style="color:${h.est_correct ? '#34d399' : '#f87171'}; font-weight:600;">${h.est_correct ? '✔ Réussi' : '✘ Essai faux'}</td>
+                        <td style="color:var(--text-muted);">${new Date(h.created_at).toLocaleString('fr-FR')}</td>
+                    </tr>
+                `).join('')}
+            </tbody>
+        </table>
+    `;
+}
+
+async function afficherSuiviElevesProf() {
+    changerRoute('#/prof/suivi');
+    const [charge, { data: historique }] = await Promise.all([
+        chargerSuivi(),
+        db.from('reponses_eleves').select('*').order('created_at', { ascending: false }).limit(100)
+    ]);
+    // Le prof a pu changer de page pendant le chargement
+    if (!charge || location.hash !== '#/prof/suivi') return;
+
+    const selecteur = selecteurPerimetre();
+    const chapitres = chapitresDuPerimetre(perimetresSuivi().find(p => p.id === suiviPerimetre));
+    const tousLesExercices = chapitres.flatMap(c => c.chap.exercices);
+
+    document.getElementById('main-container').innerHTML = `
+        ${entetesProf()}
+        <div class="content-box" style="margin-bottom:25px;">
+            <div class="suivi-titre"><h2>Suivi par élève</h2>${selecteur}</div>
+            <p class="suivi-legende">
+                Exercices réussis, et part des exercices tentés qui ont été réussis du premier coup :
+                <span class="suivi-bon">70 % et plus</span> <span class="suivi-moyen">40 à 69 %</span> <span class="suivi-faible">moins de 40 %</span>.
+                Cliquez sur un élève pour voir le détail.
+            </p>
+            ${chapitres.length === 0 ? `<p class="module-vide">Aucun exercice à ce niveau pour le moment.</p>` : `
+                <div class="suivi-defilement">
+                    <table class="suivi-table">
+                        <thead><tr>
+                            <th>Élève</th><th>Total</th><th>Dernière activité</th>
+                            ${chapitres.map(c => `<th><small>${c.groupe}</small><br>${c.chap.titre}</th>`).join('')}
+                        </tr></thead>
+                        <tbody>
+                            ${suiviEleves.map(eleve => {
+                                const total = bilanSuivi(eleve, tousLesExercices);
+                                return `
+                                    <tr>
+                                        <th><a onclick="afficherSuiviEleve('${eleve.id}')">${echapperHtml(eleve.identifiant)}</a></th>
+                                        ${celluleBilan(total)}
+                                        <td>${dateSuivi(total.derniere)}</td>
+                                        ${chapitres.map(c => celluleBilan(bilanSuivi(eleve, c.chap.exercices))).join('')}
+                                    </tr>
+                                `;
+                            }).join('')}
+                        </tbody>
+                    </table>
+                </div>
+            `}
+        </div>
 
         <div class="content-box">
-            <div class="breadcrumb">Suivi en temps réel</div>
-            <h2>Les 100 dernières tentatives des élèves</h2>
-            <table class="admin-table">
-                <thead><tr><th>Élève</th><th>Exercice</th><th>Réponse tapée</th><th>Statut</th><th>Date & Heure</th></tr></thead>
-                <tbody>
-                    ${(historique || []).map(h => `
-                        <tr>
-                            <td><b>👤 ${echapperHtml(h.identifiant_eleve)}</b></td>
-                            <td>${echapperHtml(trouverTitreExercice(h.question_id))}</td>
-                            <td><code>${echapperHtml(h.reponse_donnee)}</code></td>
-                            <td style="color:${h.est_correct ? '#34d399' : '#f87171'}; font-weight:600;">${h.est_correct ? '✔ Réussi' : '✘ Essai faux'}</td>
-                            <td style="color:var(--text-muted);">${new Date(h.created_at).toLocaleString('fr-FR')}</td>
-                        </tr>
-                    `).join('')}
-                </tbody>
-            </table>
+            <h2>Les 100 dernières tentatives</h2>
+            ${lignesTentatives(historique, true)}
         </div>
     `;
+    rendreLatex();
+}
+
+async function afficherSuiviEleve(eleveId) {
+    const route = `#/prof/suivi/${eleveId}`;
+    changerRoute(route);
+    const [charge, { data: historique }] = await Promise.all([
+        chargerSuivi(),
+        db.from('reponses_eleves').select('*').eq('user_id', eleveId).order('created_at', { ascending: false }).limit(50)
+    ]);
+    if (!charge || location.hash !== route) return;
+    const eleve = suiviEleves.find(e => e.id === eleveId);
+    if (!eleve) return afficherSuiviElevesProf();
+
+    const selecteur = selecteurPerimetre(eleveId);
+    const chapitres = chapitresDuPerimetre(perimetresSuivi().find(p => p.id === suiviPerimetre));
+    const tousLesExercices = chapitres.flatMap(c => c.chap.exercices);
+    const total = bilanSuivi(eleve, tousLesExercices);
+    // Au Collège, les points d'un exercice sont sa difficulté
+    const difficultes = suiviPerimetre === 'olympiades' ? [] : [...new Set(tousLesExercices.map(exo => exo.points))].sort((a, b) => a - b);
+
+    document.getElementById('main-container').innerHTML = `
+        ${entetesProf()}
+        <div class="content-box" style="margin-bottom:25px;">
+            <a onclick="afficherSuiviElevesProf()">← Tous les élèves</a>
+            <div class="suivi-titre"><h2>👤 ${echapperHtml(eleve.identifiant)}</h2>${selecteur}</div>
+            ${tousLesExercices.length === 0 ? `<p class="module-vide">Aucun exercice à ce niveau pour le moment.</p>` : `
+                <p>Réussis : <b>${total.reussis}/${total.total}</b> · Au 1<sup>er</sup> essai : <b>${total.taux === null ? '—' : `${total.taux}%`}</b> · Dernière activité : <b>${dateSuivi(total.derniere)}</b></p>
+                ${difficultes.length === 0 ? '' : `
+                    <h3>Par difficulté</h3>
+                    <div class="suivi-defilement">
+                        <table class="suivi-table">
+                            <thead><tr>${difficultes.map(d => `<th>${d} point${d > 1 ? 's' : ''}</th>`).join('')}</tr></thead>
+                            <tbody><tr>${difficultes.map(d => celluleBilan(bilanSuivi(eleve, tousLesExercices.filter(exo => exo.points === d)))).join('')}</tr></tbody>
+                        </table>
+                    </div>
+                `}
+                ${chapitres.map(c => `
+                    <h3>${c.groupe} &gt; ${c.chap.titre}</h3>
+                    <div class="suivi-exos">
+                        ${c.chap.exercices.map(exo => {
+                            const f = eleve.exos[exo.id];
+                            const classe = !f ? 'suivi-vide' : (!f.reussi ? 'suivi-faible' : (f.essais === 1 ? 'suivi-bon' : 'suivi-moyen'));
+                            const texte = !f ? 'pas tenté' : `${f.reussi ? '✔' : '✘'} ${f.essais} essai${f.essais > 1 ? 's' : ''}`;
+                            return `<div class="suivi-exo ${classe}"><b>Exo ${exo.numero}</b><small>${exo.points} pt${exo.points > 1 ? 's' : ''}</small><span>${texte}</span></div>`;
+                        }).join('')}
+                    </div>
+                `).join('')}
+            `}
+        </div>
+
+        <div class="content-box">
+            <h2>Ses 50 dernières tentatives</h2>
+            ${(historique || []).length === 0 ? `<p class="module-vide">Aucune tentative pour le moment.</p>` : lignesTentatives(historique, false)}
+        </div>
+    `;
+    rendreLatex();
 }
 
 function trouverTitreExercice(exoId) {

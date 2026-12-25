@@ -199,6 +199,23 @@ table.admin-table th, table.admin-table td { border-bottom: 1px solid var(--bord
 table.admin-table th { color: var(--text-muted); }
 textarea.admin-textarea { width: 100%; min-height: 150px; background: var(--input-dark); color: #fff; border: 1px solid var(--border-color); border-radius: 6px; padding: 12px; font-family: monospace; font-size: 0.9rem; margin-bottom: 15px; }
 
+/* Suivi par élève */
+.suivi-titre { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+.suivi-legende { color: var(--text-muted); }
+.suivi-legende span { padding: 2px 8px; border-radius: 4px; }
+.suivi-defilement { overflow-x: auto; }
+.suivi-table { border-collapse: collapse; font-size: 0.95rem; }
+.suivi-table th, .suivi-table td { border: 1px solid var(--border-color); padding: 8px 12px; text-align: center; white-space: nowrap; }
+.suivi-table th { background: var(--card-dark); }
+.suivi-table a { cursor: pointer; }
+.suivi-table tbody th { position: sticky; left: 0; text-align: left; }
+.suivi-bon { background: #264a12; color: #d1e7dd; }
+.suivi-moyen { background: #664d03; color: #fff3cd; }
+.suivi-faible { background: #58151c; color: #f8d7da; }
+.suivi-vide { color: var(--text-muted); }
+.suivi-exos { display: flex; flex-wrap: wrap; gap: 8px; }
+.suivi-exo { display: flex; flex-direction: column; align-items: center; min-width: 88px; padding: 8px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 0.9rem; }
+
 /* Téléphones et petites tablettes */
 @media (max-width: 768px) {
     .navbar-inner { flex-wrap: wrap; gap: 8px; padding: 8px 16px; }
