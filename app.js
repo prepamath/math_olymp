@@ -14,6 +14,9 @@ let statsSite = {};
 let pageStatsActive = false;
 let minuteurExercice = null;
 
+// Une section sans champ "mode" appartient aux Olympiades
+const MODES = { olympiades: 'Olympiades', college: 'Collège' };
+
 // Variables pour l'éditeur visuel du professeur
 let adminFullData = null;
 let admSec = null;
@@ -145,7 +148,7 @@ async function initialiserSession(user) {
         return;
     }
 
-    sectionActuelle = Object.keys(CONTENU_SITE)[0];
+    sectionActuelle = sectionsDuMode(localStorage.getItem('mode'))[0] || Object.keys(CONTENU_SITE)[0];
     await Promise.all([chargerProgressionEleve(), chargerStatistiques()]);
     await afficherRoute();
 }
@@ -184,9 +187,27 @@ async function chargerProgressionEleve() {
     mettreAJourScore();
 }
 
+function modeDeSection(section) {
+    return section?.mode === 'college' ? 'college' : 'olympiades';
+}
+
+function modeActuel() {
+    return modeDeSection(CONTENU_SITE[sectionActuelle]);
+}
+
+function sectionsDuMode(mode) {
+    return Object.keys(CONTENU_SITE).filter(key => modeDeSection(CONTENU_SITE[key]) === mode);
+}
+
+function changerMode(mode) {
+    const premiere = sectionsDuMode(mode)[0];
+    if (premiere) afficherSection(premiere);
+}
+
+// Chaque mode a son propre total de points
 function mettreAJourScore() {
     let totalPoints = 0;
-    for (const secKey in CONTENU_SITE) {
+    for (const secKey of sectionsDuMode(modeActuel())) {
         (CONTENU_SITE[secKey].categories || []).forEach(cat => {
             (cat.chapitres || []).forEach(chap => {
                 (chap.exercices || []).forEach(exo => {
@@ -201,13 +222,22 @@ function mettreAJourScore() {
 function construireBarreNavigation() {
     const nav = document.getElementById('nav-sections');
     nav.innerHTML = '';
-    for (const key in CONTENU_SITE) {
+    const mode = modeActuel();
+    localStorage.setItem('mode', mode);
+    document.getElementById('nav-modes').innerHTML = Object.keys(MODES)
+        .filter(m => sectionsDuMode(m).length > 0)
+        .map(m => `<button class="mode-btn ${m === mode ? 'active' : ''}" onclick="changerMode('${m}')">${MODES[m]}</button>`)
+        .join('');
+    mettreAJourScore();
+    for (const key of sectionsDuMode(mode)) {
         const btn = document.createElement('button');
         btn.className = `nav-btn ${key === sectionActuelle && !pageStatsActive ? 'active' : ''}`;
         btn.textContent = CONTENU_SITE[key].titre;
         btn.onclick = () => afficherSection(key);
         nav.appendChild(btn);
     }
+    // Pas de classement en mode Collège
+    if (mode === 'college') return;
     const btnStats = document.createElement('button');
     btnStats.className = `nav-btn ${pageStatsActive ? 'active' : ''}`;
     btnStats.textContent = 'Statistiques';
@@ -250,14 +280,18 @@ function afficherSection(secKey) {
     construireBarreNavigation();
     const section = CONTENU_SITE[secKey];
     const container = document.getElementById('main-container');
+    const college = modeActuel() === 'college';
+    const aucunChapitre = !(section.categories || []).some(cat => (cat.chapitres || []).length > 0);
 
     let html = `
-        <h1 class="page-title"><span class="page-title-parent">Théorie &gt;</span> ${section.titre}</h1>
+        <h1 class="page-title"><span class="page-title-parent">${college ? 'Collège' : 'Théorie'} &gt;</span> ${section.titre}</h1>
         ${section.intro ? `<h3>Introduction</h3><p>${section.intro}</p>` : ''}
         <h3>Chapitres</h3>
+        ${college && aucunChapitre ? `<p class="module-vide">Les exercices de ce niveau arrivent bientôt.</p>` : ''}
     `;
 
     (section.categories || []).forEach(cat => {
+        if (college && (cat.chapitres || []).length === 0) return;
         html += `<h4 class="category-title">${cat.nom}</h4><p>${cat.sousTitre || ''}</p>`;
         (cat.chapitres || []).forEach(chap => {
             const prerequisOk = !chap.prerequis || chapitreEstComplete(chap.prerequis);
@@ -266,6 +300,8 @@ function afficherSection(secKey) {
             const couleur = !prerequisOk ? 'greyy' : (exercices.length > 0 && resolus.length === exercices.length ? 'greeny' : 'yellowy');
             const points = resolus.reduce((total, exo) => total + exo.points, 0);
             const pointsTotal = exercices.reduce((total, exo) => total + exo.points, 0);
+            // En mode Collège, le cours est facultatif : sans cours, la carte ne montre que les exercices
+            const sansCours = college && (chap.theorie || []).length === 0;
 
             html += `
                 <div class="chapter-card ${couleur}">
@@ -275,15 +311,15 @@ function afficherSection(secKey) {
                     <div class="chapter-body">
                         <p>${chap.description || ''}</p>
                         ${!prerequisOk ? `<p><b>Pour pouvoir accéder aux exercices de ce chapitre, vous devez d'abord compléter : <i>${trouverTitreChapitre(chap.prerequis)}</i></b></p>` : ''}
-                        <div class="chapter-modules">
-                            <div class="module">
+                        <div class="chapter-modules ${sansCours ? 'sans-cours' : ''}">
+                            ${sansCours ? '' : `<div class="module">
                                 <h5>Théorie</h5>
                                 ${(chap.theorie || []).length === 0 ? `<p class="module-vide">Aucun cours pour le moment</p>` : `
                                     <ul>
                                         ${chap.theorie.map(th => `<li><a onclick="afficherTheorie('${secKey}', '${chap.id}', '${th.id}')">${th.titre}</a></li>`).join('')}
                                     </ul>
                                 `}
-                            </div>
+                            </div>`}
                             <div class="module">
                                 <h5>Exercices</h5>
                                 ${exercices.length === 0 ? `<p class="module-vide">Aucun exercice</p>` : `
@@ -344,7 +380,7 @@ function afficherPageChapitre(secKey, chap, idActif, contenu) {
     construireBarreNavigation();
     document.getElementById('main-container').innerHTML = `
         <h1 class="page-title">
-            <span class="page-title-parent">Théorie &gt; <a onclick="afficherSection('${secKey}')">${CONTENU_SITE[secKey].titre}</a> &gt;</span>
+            <span class="page-title-parent">${modeActuel() === 'college' ? 'Collège' : 'Théorie'} &gt; <a onclick="afficherSection('${secKey}')">${CONTENU_SITE[secKey].titre}</a> &gt;</span>
             ${chap.titre}
         </h1>
         <div class="chapter-layout">
@@ -491,6 +527,8 @@ async function chargerStatistiques() {
 }
 
 async function afficherStatistiques() {
+    // Le classement ne concerne que les Olympiades
+    if (modeActuel() === 'college') sectionActuelle = sectionsDuMode('olympiades')[0] || sectionActuelle;
     pageStatsActive = true;
     changerRoute('#/stats');
     construireBarreNavigation();
@@ -682,7 +720,11 @@ async function afficherTableauDeBordProf() {
                 <div style="background:var(--bg-subtle); padding:15px; border-radius:10px; border:1px solid var(--border-color);">
                     <label style="font-size:0.8rem; color:var(--text-muted); font-weight:600; text-transform:uppercase;">1. Domaine (Section)</label>
                     <select class="form-input" style="margin:8px 0;" onchange="changerSelectionProf('sec', this.value)">
-                        ${secKeys.map(k => `<option value="${k}" ${k === admSec ? 'selected' : ''}>${adminFullData[k].titre}</option>`).join('')}
+                        ${Object.keys(MODES).map(m => `
+                            <optgroup label="${MODES[m]}">
+                                ${secKeys.filter(k => modeDeSection(adminFullData[k]) === m).map(k => `<option value="${k}" ${k === admSec ? 'selected' : ''}>${adminFullData[k].titre}</option>`).join('')}
+                            </optgroup>
+                        `).join('')}
                     </select>
                     <div style="display:flex; gap:6px;">
                         <button class="back-btn" style="margin:0; flex:1; padding:6px; font-size:0.8rem;" onclick="creerOuModifierSection(true)">+ Nouveau</button>
@@ -831,13 +873,16 @@ async function sauverInfosChapitre() {
 // Création / Modification de Sections, Catégories, Chapitres
 async function creerOuModifierSection(nouveau) {
     if (nouveau) {
-        const titre = prompt("Nom du nouveau domaine (ex: Arithmétique, Combinatoire) :");
+        // La nouvelle section rejoint le mode de celle qui est sélectionnée
+        const mode = modeDeSection(adminFullData[admSec]);
+        const titre = prompt(`Nom de la nouvelle section du mode ${MODES[mode]} :`);
         if (!titre) return;
         const cle = titre.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "") + "_" + Date.now().toString().slice(-3);
         const intro = prompt("Texte d'introduction de cette section :", "") || "";
         adminFullData[cle] = {
             titre: titre,
             intro: intro,
+            ...(mode === 'college' ? { mode } : {}),
             categories: [{ nom: "Les essentiels", sousTitre: "Les bases indispensables.", chapitres: [] }]
         };
         admSec = cle; admCatIdx = 0; admChapIdx = 0;
@@ -1224,7 +1269,10 @@ function trouverTitreExercice(exoId) {
         for (const cat of (adminFullData[secKey].categories || [])) {
             for (const chap of (cat.chapitres || [])) {
                 const exo = (chap.exercices || []).find(e => e.id === exoId);
-                if (exo) return `${chap.titre} — Exo ${exo.numero}`;
+                if (exo) {
+                    const niveau = modeDeSection(adminFullData[secKey]) === 'college' ? `${adminFullData[secKey].titre} — ` : '';
+                    return `${niveau}${chap.titre} — Exo ${exo.numero}`;
+                }
             }
         }
     }

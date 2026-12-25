@@ -52,6 +52,10 @@ a:hover { text-decoration: underline; }
 .navbar-inner { max-width: 1140px; min-height: 62px; margin: 0 auto; padding: 8px 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .nav-brand { font-size: 1.45rem; color: var(--text-light); cursor: pointer; white-space: nowrap; }
 .nav-brand span { color: var(--brand); }
+.nav-modes { display: flex; gap: 2px; padding: 3px; background: var(--bg-dark); border-radius: 8px; }
+.mode-btn { background: transparent; color: var(--text-muted); border: none; padding: 6px 12px; border-radius: 6px; font-size: 0.95rem; font-family: inherit; cursor: pointer; }
+.mode-btn:hover { color: var(--text-light); }
+.mode-btn.active { background: var(--bouton-hover); color: var(--brand); font-weight: 700; }
 .nav-sections { display: flex; gap: 2px; margin-left: auto; }
 .nav-btn { background: transparent; color: rgba(255,255,255,0.65); border: none; padding: 8px 10px; border-radius: 6px; font-size: 0.95rem; font-family: inherit; cursor: pointer; }
 .nav-btn:hover { color: rgba(255,255,255,0.85); }
@@ -77,6 +81,7 @@ a:hover { text-decoration: underline; }
 .chapter-body { padding: 14px; }
 .chapter-body > p { padding: 0 6px; }
 .chapter-modules { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; }
+.chapter-modules.sans-cours { grid-template-columns: 2fr 1fr; }
 .module { border: 1px solid; padding: 10px 14px; text-align: center; }
 .module h5 { font-size: 1.15rem; margin: 0 0 12px; }
 .module p { margin: 0 0 4px; }
@@ -192,7 +197,7 @@ textarea.admin-textarea { width: 100%; min-height: 150px; background: var(--inpu
     .page-title { font-size: 1.7rem; }
     .page-title-parent { font-size: 1.2rem; }
     .content-box { padding: 20px; }
-    .chapter-modules { grid-template-columns: 1fr; }
+    .chapter-modules, .chapter-modules.sans-cours { grid-template-columns: 1fr; }
     .chapter-layout { grid-template-columns: 1fr; }
     .chapter-main { order: -1; }
     /* L'espace prof définit ses grilles en style inline */
