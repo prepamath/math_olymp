@@ -145,6 +145,10 @@ a:hover { text-decoration: underline; }
 .theorem-box { background: #212f3d; border: 1px solid #0488d4; padding: 12px 16px; margin: 16px 0; }
 
 math-field { display: block; width: 100%; max-width: 420px; font-size: 1.2rem; padding: 6px 10px; border: 1px solid var(--border-color); border-radius: 6px; background: var(--input-dark); color: var(--text-light); margin-bottom: 14px; --caret-color: var(--link); }
+.ensembles-solutions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; color: var(--text-muted); font-size: 0.9rem; }
+.btn-ensemble { width: auto; padding: 6px 12px; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bouton); color: var(--text-light); font: inherit; cursor: pointer; }
+.btn-ensemble:hover { background: var(--bouton-hover); }
+.ensembles-solutions kbd { padding: 1px 6px; border: 1px solid var(--border-color); border-radius: 4px; color: var(--text-light); }
 math-field:focus-within { border-color: var(--link); outline: none; }
 math-field::part(menu-toggle) { display: none; }
 

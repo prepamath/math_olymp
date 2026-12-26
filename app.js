@@ -507,6 +507,37 @@ function aererEnonce(enonce) {
     return enonce.replace(/Calculer\s+\$/g, () => 'Calculer&emsp;$');
 }
 
+// Une équation peut n'avoir aucune solution, ou tous les réels pour solutions.
+// Les raccourcis sont proposés pour toutes les équations du Collège, pour ne pas trahir ces cas.
+const ENSEMBLES_SOLUTIONS = { v: '\\varnothing', r: '\\mathbb{R}' };
+
+function estEquationCollege(secKey, exo) {
+    return modeDeSection(CONTENU_SITE[secKey]) === 'college' && exo.type === 'latex' && /résoudre[\s\S]*équation/i.test(exo.enonce);
+}
+
+function boutonsEnsembles() {
+    return `
+        <div class="ensembles-solutions">
+            <button type="button" class="btn-ensemble" data-lettre="v">Aucune solution&ensp;$\\varnothing$</button>
+            <button type="button" class="btn-ensemble" data-lettre="r">Tous les réels&ensp;$\\mathbb{R}$</button>
+            <span>ou tapez <kbd>v</kbd> (vide) ou <kbd>r</kbd> (réels)</span>
+        </div>
+    `;
+}
+
+function attacherEnsembles() {
+    const mf = document.getElementById('reponse-eleve');
+    // Seulement si la lettre est seule dans la zone de réponse
+    mf.addEventListener('input', () => {
+        const symbole = ENSEMBLES_SOLUTIONS[(mf.value || '').trim().toLowerCase()];
+        if (symbole) mf.value = symbole;
+    });
+    document.querySelectorAll('.btn-ensemble').forEach(btn => btn.addEventListener('click', () => {
+        mf.value = ENSEMBLES_SOLUTIONS[btn.dataset.lettre];
+        mf.focus();
+    }));
+}
+
 function afficherExercice(secKey, chapId, exoId) {
     const chap = trouverObjetChapitre(secKey, chapId);
     const exo = chap.exercices.find(e => e.id === exoId);
@@ -519,6 +550,7 @@ function afficherExercice(secKey, chapId, exoId) {
         zoneInteraction = `
             <label class="answer-label">Votre réponse</label>
             <math-field id="reponse-eleve"></math-field>
+            ${estEquationCollege(secKey, exo) ? boutonsEnsembles() : ''}
         `;
     } else if (exo.type === 'qcm') {
         const lettres = ['A', 'B', 'C', 'D', 'E', 'F'];
@@ -666,6 +698,8 @@ function attacherEvenementsExercice(secKey, chap, exo) {
     const btnValider = document.getElementById('btn-valider-exo');
     const feedback = document.getElementById('feedback-exo');
     let indexQcmChoisi = null;
+
+    if (estEquationCollege(secKey, exo)) attacherEnsembles();
 
     if (exo.type === 'qcm') {
         const items = document.querySelectorAll('.option-item');
